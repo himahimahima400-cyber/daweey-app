@@ -160,4 +160,23 @@ elif st.session_state.page == "pharm":
                 if cb.button("❌ خلص", key=f"d_{mid}"):
                     c.execute("DELETE FROM inventory WHERE id=?", (mid,))
                     conn.commit(); st.rerun()
-    with t2:
+        with t2:
+        st.info("👆 اضغط على مكان الصيدلية بدقة على خريطة الشوارع:")
+        rmap = st_folium(folium.Map(location=[30.0875, 31.3242], zoom_start=15, tiles="OpenStreetMap"), use_container_width=True, height=340, key="rmap")
+        if rmap and rmap.get("last_clicked"):
+            plat, plon = rmap["last_clicked"]["lat"], rmap["last_clicked"]["lng"]
+            st.success("✅ تم تحديد موقع الصيدلية بدقة!")
+            with st.form("reg_p", clear_on_submit=True):
+                pn, pp, pa = st.text_input("اسم الصيدلية"), st.text_input("التليفون"), st.text_input("العنوان")
+                if st.form_submit_button("💾 حفظ الصيدلية") and pn and pp:
+                    c.execute("INSERT INTO pharmacies (name, phone, address, lat, lon, is_feat) VALUES (?,?,?,?,?,0)", (pn, pp, pa, plat, plon))
+                    conn.commit()
+                    st.success("🎉 تم تسجيل الصيدلية!")
+
+    with t3:
+        st.info(f"💳 **الاشتراك الشهري: 100 جنيه**\n\nللتحويل عبر **فودافون كاش** على رقم: **{VODAFONE_CASH_NUMBER}**")
+        with st.form("pay"):
+            st.text_input("اسم الصيدلية")
+            st.text_input("الرقم المحول منه")
+            if st.form_submit_button("📩 إرسال تأكيد التحويل"):
+                st.success("تم استلام طلبك! سيتم تفعيل الباقة الذهبية خلال دقائق.")
