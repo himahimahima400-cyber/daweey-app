@@ -1,24 +1,12 @@
-import math
-import sqlite3
-import folium
-import streamlit as st
+import math, sqlite3, folium, streamlit as st
 from streamlit_folium import st_folium
 from streamlit_js_eval import get_geolocation
 
-# ==========================================
-# إعدادات الصفحة ورقم فودافون كاش
-# ==========================================
-st.set_page_config(
-    page_title="دوائي القريب | منصة البحث عن الأدوية الناقصة",
-    page_icon="💊",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
+st.set_page_config(page_title="دوائي القريب", page_icon="💊", layout="wide")
 
 # ضع رقم فودافون كاش الخاص بك هنا:
 VODAFONE_CASH_NUMBER = "010XXXXXXXX"
 
-# قائمة المناطق الجاهزة (بديل سريع في حالة عدم تفعيل الـ GPS)
 AREAS = {
     "مصر الجديدة (روكسي / الكوربة)": (30.0910, 31.3200),
     "منشية البكري / الخليفة المأمون": (30.0860, 31.3120),
@@ -28,342 +16,141 @@ AREAS = {
     "وسط البلد": (30.0444, 31.2357),
 }
 
-# ==========================================
-# التنسيق الجمالي (تطبيق موبايل/ويب عصري)
-# ==========================================
-st.markdown(
-    """
-<style>
+st.markdown("""<style>
 @import url('https://googleapis.com');
+html, body, [class*="css"] { font-family: 'Cairo', sans-serif !important; direction: rtl; text-align: right; }
+.stApp { background: linear-gradient(135deg, #f4f9fd 0%, #ebf7f2 100%); }
+.hero-box { background: linear-gradient(120deg, #0a3d62 0%, #00897b 100%); padding: 25px; border-radius: 18px; color: white; margin-bottom: 20px; }
+.hero-box h1 { color: #ffffff !important; margin: 0 0 5px 0; font-size: 2rem; }
+.pharm-card { background: #fff; border-radius: 14px; padding: 16px 20px; margin-bottom: 14px; border-right: 6px solid #00897b; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+.pharm-card-feat { background: #fffdf5; border-right: 6px solid #f39c12; }
+.badge-gold { background: #f39c12; color: #fff; padding: 3px 10px; border-radius: 15px; font-size: 0.8rem; }
+.badge-km { background: #e1f5fe; color: #0277bd; padding: 3px 10px; border-radius: 15px; font-size: 0.8rem; font-weight: 700; }
+.gps-link { display: inline-block; background: #00897b; color: #fff !important; padding: 8px 18px; border-radius: 8px; text-decoration: none; font-weight: 700; margin-top: 8px; }
+.stButton > button { border-radius: 10px !important; background: #0a3d62 !important; color: #fff !important; font-weight: 700 !important; width: 100%; }
+</style>""", unsafe_allow_html=True)
 
-html, body, [class*="css"] {
-    font-family: 'Cairo', sans-serif !important;
-    direction: rtl;
-    text-align: right;
-}
+def calc_dist(lat1, lon1, lat2, lon2):
+    R = 6371.0
+    dlat, dlon = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dlat/2)**2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon/2)**2
+    return round(R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 2)
 
-.stApp {
-    background: linear-gradient(135deg, #f4f9fd 0%, #ebf7f2 100%);
-}
-
-[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #0a3d62 0%, #1e3799 100%);
-}
-[data-testid="stSidebar"] * {
-    color: #ffffff !important;
-}
-
-.hero-box {
-    background: linear-gradient(120deg, #0a3d62 0%, #00897b 100%);
-    padding: 26px 30px;
-    border-radius: 20px;
-    color: white;
-    box-shadow: 0 10px 25px rgba(10, 61, 98, 0.16);
-    margin-bottom: 22px;
-}
-.hero-box h1 {
-    color: #ffffff !important;
-    font-size: 2rem;
-    font-weight: 800;
-    margin: 0 0 6px 0;
-}
-.hero-box p {
-    color: #e0f2f1 !important;
-    font-size: 1.05rem;
-    margin: 0;
-}
-
-.pharm-card {
-    background-color: #ffffff;
-    border-radius: 16px;
-    padding: 18px 22px;
-    margin-bottom: 16px;
-    border-right: 6px solid #00897b;
-    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.06);
-}
-.pharm-card-featured {
-    background: linear-gradient(135deg, #fffef7 0%, #fff8e1 100%);
-    border-right: 6px solid #f39c12;
-}
-.pharm-header {
-    font-size: 1.25rem;
-    font-weight: 800;
-    color: #0a3d62;
-    margin-bottom: 8px;
-}
-.badge-gold {
-    background-color: #f39c12;
-    color: #ffffff;
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-size: 0.78rem;
-    font-weight: 700;
-    margin-right: 6px;
-}
-.badge-km {
-    background-color: #e1f5fe;
-    color: #0277bd;
-    padding: 3px 10px;
-    border-radius: 20px;
-    font-size: 0.82rem;
-    font-weight: 700;
-}
-.info-line {
-    margin: 5px 0;
-    font-size: 0.98rem;
-    color: #333333;
-}
-.gps-link {
-    display: inline-block;
-    background: linear-gradient(90deg, #00897b 0%, #00695c 100%);
-    color: #ffffff !important;
-    padding: 9px 20px;
-    border-radius: 10px;
-    text-decoration: none;
-    font-weight: 700;
-    margin-top: 10px;
-    box-shadow: 0 4px 10px rgba(0, 137, 123, 0.25);
-}
-
-.stTextInput input, .stSelectbox div[data-baseweb="select"] {
-    border-radius: 12px !important;
-    border: 1.5px solid #b3e5fc !important;
-    background-color: #ffffff !important;
-}
-.stButton > button {
-    border-radius: 12px !important;
-    background: linear-gradient(90deg, #0a3d62 0%, #1e3799 100%) !important;
-    color: #ffffff !important;
-    font-weight: 700 !important;
-    padding: 10px 20px !important;
-    border: none !important;
-    width: 100%;
-}
-</style>
-""",
-    unsafe_allow_html=True,
-)
-
-
-def calculate_distance(lat1, lon1, lat2, lon2):
-  R = 6371.0
-  dlat = math.radians(lat2 - lat1)
-  dlon = math.radians(lon2 - lon1)
-  a = (
-      math.sin(dlat / 2) ** 2
-      + math.cos(math.radians(lat1))
-      * math.cos(math.radians(lat2))
-      * math.sin(dlon / 2) ** 2
-  )
-  c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-  return round(R * c, 2)
-
-
-# ==========================================
-# قاعدة البيانات
-# ==========================================
-conn = sqlite3.connect("pharmacy_finder_final.db", check_same_thread=False)
+conn = sqlite3.connect("pharmacy_v3.db", check_same_thread=False)
 c = conn.cursor()
-
-c.execute("""
-    CREATE TABLE IF NOT EXISTS pharmacies (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT,
-        phone TEXT,
-        address TEXT,
-        lat REAL,
-        lon REAL,
-        is_featured INTEGER DEFAULT 0
-    )
-""")
-
-c.execute("""
-    CREATE TABLE IF NOT EXISTS inventory (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        pharmacy_id INTEGER,
-        med_name TEXT,
-        price TEXT,
-        added_by TEXT,
-        status TEXT,
-        FOREIGN KEY(pharmacy_id) REFERENCES pharmacies(id)
-    )
-""")
+c.execute("CREATE TABLE IF NOT EXISTS pharmacies (id INTEGER PRIMARY KEY, name TEXT, phone TEXT, address TEXT, lat REAL, lon REAL, is_feat INTEGER DEFAULT 0)")
+c.execute("CREATE TABLE IF NOT EXISTS inventory (id INTEGER PRIMARY KEY, pharm_id INTEGER, med TEXT, price TEXT, by TEXT, status TEXT)")
 conn.commit()
 
-c.execute("SELECT COUNT(*) FROM pharmacies")
-if c.fetchone()[0] == 0:
-  sample_pharmacies = [
-      (
-          "صيدلية الأمل",
-          "0100000001",
-          "شارع الخليفة المأمون - مصر الجديدة",
-          30.0885,
-          31.3180,
-          1,
-      ),
-      (
-          "صيدلية الشفاء",
-          "0100000002",
-          "ميدان روكسي - مصر الجديدة",
-          30.0920,
-          31.3155,
-          0,
-      ),
-      (
-          "صيدلية النور",
-          "0100000003",
-          "شارع الأهرام - الكوربة",
-          30.0915,
-          31.3250,
-          0,
-      ),
-  ]
-  c.executemany(
-      "INSERT INTO pharmacies (name, phone, address, lat, lon, is_featured)"
-      " VALUES (?, ?, ?, ?, ?, ?)",
-      sample_pharmacies,
-  )
+if c.execute("SELECT COUNT(*) FROM pharmacies").fetchone()[0] == 0:
+    c.executemany("INSERT INTO pharmacies (name, phone, address, lat, lon, is_feat) VALUES (?,?,?,?,?,?)", [
+        ("صيدلية الأمل", "0100000001", "شارع الخليفة المأمون - مصر الجديدة", 30.0885, 31.3180, 1),
+        ("صيدلية الشفاء", "0100000002", "ميدان روكسي - مصر الجديدة", 30.0920, 31.3155, 0),
+        ("صيدلية النور", "0100000003", "شارع الأهرام - الكوربة", 30.0915, 31.3250, 0),
+    ])
+    c.executemany("INSERT INTO inventory (pharm_id, med, price, by, status) VALUES (?,?,?,?,?)", [
+        (1, "أوجمنتين 1 جم", "135 جنيه", "الصيدلية", "متوفر"),
+        (1, "بانادول إكسترا", "45 جنيه", "الصيدلية", "متوفر"),
+        (2, "أوجمنتين 1 جم", "135 جنيه", "مساهمة مجتمعية", "متوفر"),
+        (2, "كونكور 5 مجم", "80 جنيه", "الصيدلية", "متوفر"),
+        (3, "إنسولين لانتوس", "520 جنيه", "الصيدلية", "متوفر"),
+    ])
+    conn.commit()
 
-  sample_meds = [
-      (1, "أوجمنتين 1 جم", "135 جنيه", "الصيدلية", "متوفر"),
-      (1, "بانادول إكسترا", "45 جنيه", "الصيدلية", "متوفر"),
-      (2, "أوجمنتين 1 جم", "135 جنيه", "مساهمة مجتمعية", "متوفر"),
-      (2, "كونكور 5 مجم", "80 جنيه", "الصيدلية", "متوفر"),
-      (3, "إنسولين لانتوس", "520 جنيه", "الصيدلية", "متوفر"),
-  ]
-  c.executemany(
-      "INSERT INTO inventory (pharmacy_id, med_name, price, added_by, status)"
-      " VALUES (?, ?, ?, ?, ?)",
-      sample_meds,
-  )
-  conn.commit()
+st.markdown('<div class="hero-box"><h1>💊 دوائي القريب</h1><p>ابحث عن دوائك الناقص واعرف أقرب صيدلية متوفر فيها حالاً مع أسرع مسار GPS</p></div>', unsafe_allow_html=True)
 
-# ==========================================
-# القائمة العلوية للتنقل السريع (أسهل للموبايل)
-# ==========================================
-st.markdown(
-    '<div class="hero-box">'
-    "<h1>💊 دوائي القريب</h1>"
-    "<p>ابحث عن دوائك الناقص واعرف أقرب صيدلية متوفر فيها حالاً مع أسرع مسار"
-    " GPS للوصول</p>"
-    "</div>",
-    unsafe_allow_html=True,
-)
-
-nav1, nav2, nav3 = st.columns(3)
-if "page" not in st.session_state:
-  st.session_state.page = "search"
-
-with nav1:
-  if st.button("🔍 ابحث عن دواء"):
-    st.session_state.page = "search"
-with nav2:
-  if st.button("🤝 بلّغ عن دواء لقيته"):
-    st.session_state.page = "crowd"
-with nav3:
-  if st.button("🏥 إدارة الصيدليات"):
-    st.session_state.page = "pharmacy"
-
+if "page" not in st.session_state: st.session_state.page = "search"
+n1, n2, n3 = st.columns(3)
+if n1.button("🔍 ابحث عن دواء"): st.session_state.page = "search"
+if n2.button("🤝 بلّغ عن دواء لقيته"): st.session_state.page = "crowd"
+if n3.button("🏥 إدارة الصيدليات"): st.session_state.page = "pharm"
 st.divider()
 
-# ==========================================
-# 1. شاشة البحث والخريطة (للمريض)
-# ==========================================
 if st.session_state.page == "search":
-  col_s1, col_s2, col_s3 = st.columns([2.5, 1.5, 1])
+    c1, c2, c3 = st.columns([2.5, 1.5, 1])
+    q = c1.text_input("🔍 اكتب اسم الدواء:", placeholder="مثال: أوجمنتين، كونكور، إنسولين...")
+    area = c2.selectbox("📍 أو اختر منطقتك:", list(AREAS.keys()))
+    ulat, ulon = AREAS[area]
+    c3.write(""); c3.write("")
+    if c3.checkbox("🛰️ تفعيل GPS تلقائي", value=True):
+        loc = get_geolocation()
+        if loc and "coords" in loc:
+            ulat, ulon = loc["coords"]["latitude"], loc["coords"]["longitude"]
+            st.caption("✅ تم تحديد موقعك الحالي بدقة عبر الـ GPS")
 
-  with col_s1:
-    search_query = st.text_input(
-        "🔍 اكتب اسم الدواء:",
-        placeholder="مثال: أوجمنتين، كونكور، إنسولين...",
-    )
+    m = folium.Map(location=[ulat, ulon], zoom_start=14, tiles="CartoDB positron")
+    folium.Marker([ulat, ulon], tooltip="موقعك الحالي", icon=folium.Icon(color="blue", icon="user")).add_to(m)
 
-  with col_s2:
-    selected_area = st.selectbox("📍 أو اختر منطقتك:", list(AREAS.keys()))
-    user_lat, user_lon = AREAS[selected_area]
+    if q.strip():
+        rows = c.execute("SELECT p.name, p.phone, p.address, p.lat, p.lon, p.is_feat, i.med, i.price, i.by FROM inventory i JOIN pharmacies p ON i.pharm_id=p.id WHERE i.med LIKE ? AND i.status='متوفر'", (f"%{q.strip()}%",)).fetchall()
+    else:
+        rows = [(r[0], r[1], r[2], r[3], r[4], r[5], "", "", "") for r in c.execute("SELECT name, phone, address, lat, lon, is_feat FROM pharmacies").fetchall()]
 
-  with col_s3:
-    st.write("")
-    st.write("")
-    use_gps = st.checkbox("🛰️ تفعيل GPS تلقائي", value=True)
+    if rows:
+        ranked = sorted([(r[5], calc_dist(ulat, ulon, r[3], r[4]), r) for r in rows], key=lambda x: (-x[0], x[1]))
+        for feat, dist, (pname, phone, addr, lat, lon, _, med, price, by) in ranked:
+            url = f"https://google.com{lat},{lon}"
+            folium.Marker([lat, lon], tooltip=f"{pname} ({dist} كم)", icon=folium.Icon(color="orange" if feat else "green", icon="plus-sign")).add_to(m)
 
-  # محاولة جلب موقع الـ GPS الحقيقي من المتصفح/الموبايل
-  if use_gps:
-    loc = get_geolocation()
-    if loc and "coords" in loc:
-      user_lat = loc["coords"]["latitude"]
-      user_lon = loc["coords"]["longitude"]
-      st.caption("✅ تم تحديد موقعك الحالي بدقة عبر الـ GPS")
+        st.subheader("🗺️ خريطة الصيدليات القريبة")
+        st_folium(m, use_container_width=True, height=380)
 
-  # تجهيز الخريطة
-  m = folium.Map(
-      location=[user_lat, user_lon], zoom_start=14, tiles="CartoDB positron"
-  )
-  folium.Marker(
-      [user_lat, user_lon],
-      tooltip="موقعك الحالي",
-      icon=folium.Icon(color="blue", icon="user"),
-  ).add_to(m)
+        st.subheader(f"📋 الصيدليات المتاحة ({len(ranked)})")
+        for feat, dist, (pname, phone, addr, lat, lon, _, med, price, by) in ranked:
+            url = f"https://google.com{lat},{lon}"
+            cls = "pharm-card pharm-card-feat" if feat else "pharm-card"
+            badge = '<span class="badge-gold">⭐ مميزة</span>' if feat else ""
+            med_txt = f"<div>💊 <b>الدواء:</b> {med} | 💰 <b>السعر:</b> {price} | 📝 <b>المصدر:</b> {by}</div>" if q.strip() else ""
+            st.markdown(f'<div class="{cls}"><h4>🏥 {pname} {badge} <span class="badge-km">📏 {dist} كم</span></h4>{med_txt}<div>📍 <b>العنوان:</b> {addr} | 📞 <b>تليفون:</b> {phone}</div><a href="{url}" target="_blank" class="gps-link">🚗 ابدأ التحرك للصيدلية (GPS)</a></div>', unsafe_allow_html=True)
+    else:
+        st.warning("⚠️ هذا الدواء غير مسجل حالياً في الصيدليات القريبة.")
+        st_folium(m, use_container_width=True, height=350)
 
-  if search_query.strip():
-    c.execute(
-        """
-            SELECT p.name, p.phone, p.address, p.lat, p.lon, p.is_featured, i.med_name, i.price, i.added_by
-            FROM inventory i
-            JOIN pharmacies p ON i.pharmacy_id = p.id
-            WHERE i.med_name LIKE ? AND i.status = 'متوفر'
-        """,
-        (f"%{search_query.strip()}%",),
-    )
-    results = c.fetchall()
-  else:
-    c.execute(
-        "SELECT name, phone, address, lat, lon, is_featured FROM pharmacies"
-    )
-    results = [
-        (r[0], r[1], r[2], r[3], r[4], r[5], "جميع الأدوية المسجلة", "", "")
-        for r in c.fetchall()
-    ]
+elif st.session_state.page == "crowd":
+    st.subheader("🤝 بلّغ عن دواء ناقص لقيته")
+    pharms = {f"{n} — {a}": i for i, n, a in c.execute("SELECT id, name, address FROM pharmacies").fetchall()}
+    with st.form("crowd", clear_on_submit=True):
+        sel = st.selectbox("اختر الصيدلية:", list(pharms.keys()))
+        med = st.text_input("اسم الدواء المتوفر:")
+        price = st.text_input("السعر (اختياري):")
+        if st.form_submit_button("📢 نشر البلاغ الآن") and med:
+            c.execute("INSERT INTO inventory (pharm_id, med, price, by, status) VALUES (?,?,?,'مساهمة مجتمعية','متوفر')", (pharms[sel], med, price or "السعر الرسمي"))
+            conn.commit()
+            st.success("✅ جزاك الله خيراً! تم إضافة الدواء للخريطة فوراً.")
 
-  if results:
-    results_with_dist = []
-    for r in results:
-      dist = calculate_distance(user_lat, user_lon, r[3], r[4])
-      results_with_dist.append((r[5], dist, r))
-    results_with_dist.sort(key=lambda x: (-x[0], x[1]))
-
-    # إضافة دبابيس الصيدليات على الخريطة
-    for is_feat, dist, (
-        p_name,
-        phone,
-        address,
-        lat,
-        lon,
-        _,
-        med_name,
-        price,
-        added_by,
-    ) in results_with_dist:
-      gmaps_url = (
-          f"https://google.com{lat},{lon}"
-      )
-      star = "⭐ " if is_feat else ""
-      pin_color = "orange" if is_feat else "green"
-
-      popup_html = (
-          '<div style="direction: rtl; text-align: right; width: 210px;'
-          ' font-family: sans-serif;">'
-          f'<h4 style="margin:0 0 5px 0; color:#0a3d62;">{star}{p_name}</h4>'
-          f'<p style="margin:2px 0;"><b>الدواء:</b> {med_name}</p>'
-          f'<p style="margin:2px 0;"><b>السعر:</b> {price}</p>'
-          f'<p style="margin:2px 0;"><b>المسافة:</b> {dist} كم</p>'
-          f'<p style="margin:2px 0;"><b>تليفون:</b> {phone}</p>'
-          f'<a href="{gmaps_url}" target="_blank" style="background-color:'
-          " #00897b; color: white; padding: 6px 12px; text-decoration: none;"
-          ' border-radius: 6px; display: inline-block; margin-top: 6px;">🚗'
-          " اذهب للصيدلية</a>"
-          "</div>"
-      )
-      folium.Marker(
-          [lat, lon],
-          popup=folium.Popup(popup_html, max_width=250),
+elif st.session_state.page == "pharm":
+    t1, t2, t3 = st.tabs(["➕ إدارة الأدوية", "🏥 تسجيل صيدلية", "⭐ الاشتراك المميز"])
+    with t1:
+        pdict = {n: i for i, n in c.execute("SELECT id, name FROM pharmacies").fetchall()}
+        sp = st.selectbox("اختر صيدليتك:", list(pdict.keys()))
+        if sp:
+            pid = pdict[sp]
+            with st.form("add_m", clear_on_submit=True):
+                mname = st.text_input("اسم الدواء")
+                mprice = st.text_input("السعر")
+                if st.form_submit_button("✅ إضافة") and mname:
+                    c.execute("INSERT INTO inventory (pharm_id, med, price, by, status) VALUES (?,?,?,'الصيدلية','متوفر')", (pid, mname, mprice))
+                    conn.commit(); st.rerun()
+            for mid, mn, mp in c.execute("SELECT id, med, price FROM inventory WHERE pharm_id=? AND status='متوفر'", (pid,)).fetchall():
+                ca, cb = st.columns([4, 1])
+                ca.info(f"💊 **{mn}** ({mp})")
+                if cb.button("❌ خلص", key=f"d_{mid}"):
+                    c.execute("DELETE FROM inventory WHERE id=?", (mid,))
+                    conn.commit(); st.rerun()
+    with t2:
+        st.info("👆 اضغط على مكان الصيدلية على الخريطة:")
+        rmap = st_folium(folium.Map(location=[30.0875, 31.3242], zoom_start=14, tiles="CartoDB positron"), use_container_width=True, height=320, key="rmap")
+        if rmap and rmap.get("last_clicked"):
+            plat, plon = rmap["last_clicked"]["lat"], rmap["last_clicked"]["lng"]
+            st.success("✅ تم تحديد الموقع على الخريطة!")
+            with st.form("reg_p", clear_on_submit=True):
+                pn, pp, pa = st.text_input("اسم الصيدلية"), st.text_input("التليفون"), st.text_input("العنوان")
+                if st.form_submit_button("💾 حفظ الصيدلية") and pn and pp:
+                    c.execute("INSERT INTO pharmacies (name, phone, address, lat, lon, is_feat) VALUES (?,?,?,?,?,0)", (pn, pp, pa, plat, plon))
+                    conn.commit(); st.success("🎉 تم تسجيل الصيدلية!")
+    with t3:
+        st.info(f"💳 **الاشتراك الشهري: 100 جنيه**\n\nللتحويل عبر **فودافون كاش** على رقم: **{VODAFONE_CASH_NUMBER}**")
+        with st.form("pay"):
+            st.text_input("اسم الصيدلية"); st.text_input("الرقم المحول منه")
+            if st.form_submit_button("📩 إرسال تأكيد التحويل"):
+                st.success("تم استلام طلبك! سيتم تفعيل الباقة الذهبية خلال دقائق.")
