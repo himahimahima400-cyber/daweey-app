@@ -4,7 +4,6 @@ import folium
 import streamlit as st
 from streamlit_folium import st_folium
 
-# إعداد الصفحة
 st.set_page_config(
     page_title="دوائي القريب | منصة البحث عن الأدوية الناقصة",
     page_icon="💊",
@@ -12,9 +11,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ==========================================
-# التنسيق الجمالي والألوان (Custom CSS)
-# ==========================================
 st.markdown(
     """
 <style>
@@ -26,12 +22,10 @@ st.markdown(
         text-align: right;
     }
 
-    /* خلفية التطبيق الرئيسية */
     .stApp {
         background: linear-gradient(135deg, #f0f7ff 0%, #e6f4ea 100%);
     }
 
-    /* تنسيق القائمة الجانبية */
     [data-testid="stSidebar"] {
         background: linear-gradient(180deg, #0d47a1 0%, #1565c0 100%);
         color: white;
@@ -40,7 +34,6 @@ st.markdown(
         color: white !important;
     }
 
-    /* بانر الترحيب العلوي */
     .hero-banner {
         background: linear-gradient(90deg, #1565c0 0%, #00897b 100%);
         padding: 25px 30px;
@@ -62,7 +55,6 @@ st.markdown(
         font-size: 1.1rem;
     }
 
-    /* كروت الصيدليات */
     .pharm-card {
         background-color: #ffffff;
         border-radius: 14px;
@@ -70,11 +62,6 @@ st.markdown(
         margin-bottom: 15px;
         border-right: 6px solid #00897b;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-        transition: transform 0.2s ease;
-    }
-    .pharm-card:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
     }
     .pharm-card-featured {
         background: linear-gradient(135deg, #fffdf5 0%, #fff8e1 100%);
@@ -112,25 +99,6 @@ st.markdown(
         text-decoration: none;
         font-weight: 600;
         margin-top: 10px;
-        box-shadow: 0 3px 8px rgba(0, 137, 123, 0.3);
-    }
-    .gps-btn:hover {
-        opacity: 0.92;
-    }
-
-    /* تحسين شكل حقول الإدخال والأزرار */
-    .stTextInput input, .stNumberInput input, .stSelectbox div[data-baseweb="select"] {
-        border-radius: 10px !important;
-        border: 1.5px solid #bbdefb !important;
-        background-color: white !important;
-    }
-    .stButton > button {
-        border-radius: 10px !important;
-        background: linear-gradient(90deg, #1565c0 0%, #0d47a1 100%) !important;
-        color: white !important;
-        font-weight: 600 !important;
-        border: none !important;
-        padding: 8px 20px !important;
     }
 </style>
 """,
@@ -138,7 +106,6 @@ st.markdown(
 )
 
 
-# دالة حساب المسافة بالكيلومتر
 def calculate_distance(lat1, lon1, lat2, lon2):
   R = 6371.0
   dlat = math.radians(lat2 - lat1)
@@ -153,7 +120,6 @@ def calculate_distance(lat1, lon1, lat2, lon2):
   return round(R * c, 2)
 
 
-# إعداد قاعدة البيانات
 conn = sqlite3.connect("pharmacy_finder_v2.db", check_same_thread=False)
 c = conn.cursor()
 
@@ -182,7 +148,6 @@ c.execute("""
 """)
 conn.commit()
 
-# بيانات تجريبية
 c.execute("SELECT COUNT(*) FROM pharmacies")
 if c.fetchone()[0] == 0:
   sample_pharmacies = [
@@ -231,7 +196,6 @@ if c.fetchone()[0] == 0:
   )
   conn.commit()
 
-# القائمة الجانبية
 st.sidebar.markdown("## 💊 دوائي القريب")
 st.sidebar.markdown("منصة مجتمعية للوصول السريع للأدوية الناقصة في منطقتك.")
 st.sidebar.divider()
@@ -244,9 +208,6 @@ mode = st.sidebar.radio(
     ],
 )
 
-# ==========================================
-# 1. واجهة المريض
-# ==========================================
 if mode == "🔍 البحث عن دواء (للمريض)":
   st.markdown(
       """
@@ -348,3 +309,41 @@ if mode == "🔍 البحث عن دواء (للمريض)":
       st_folium(m, width=720, height=480)
 
     with col_list:
+      st.subheader(f"📋 النتائج الأقرب إليك ({len(results_with_dist)})")
+      for is_feat, dist, (
+          p_name,
+          phone,
+          address,
+          lat,
+          lon,
+          _,
+          med_name,
+          price,
+          added_by,
+      ) in results_with_dist:
+        gmaps_url = (
+            f"https://google.com{lat},{lon}"
+        )
+        card_class = (
+            "pharm-card pharm-card-featured" if is_feat else "pharm-card"
+        )
+        feat_badge = (
+            '<span class="badge-featured">⭐ صيدلية مميزة</span>'
+            if is_feat
+            else ""
+        )
+        med_info = (
+            f"<p style='margin:4px 0;'>💊 <b>الدواء:</b> {med_name} &nbsp;|&nbsp;"
+            f" 💰 <b>السعر:</b> {price} &nbsp;|&nbsp; 📝 <b>المصدر:</b>"
+            f" {added_by}</p>"
+            if search_query.strip()
+            else ""
+        )
+
+        st.markdown(
+            f"""
+                <div class="{card_class}">
+                    <div class="pharm-title">🏥 {p_name} {feat_badge} <span class="badge-dist">📏 {dist} كم</span></div>
+                    {med_info}
+                    <p style="margin:4px 0; color:#424242;">📍 <b>العنوان:</b> {address}</p>
+                    <p style="margin:4px 0; color:#424242;">📞 <b>تليفون للتأكيد:</b> {phone}</p>
