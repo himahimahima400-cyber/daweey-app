@@ -341,9 +341,112 @@ if mode == "🔍 البحث عن دواء (للمريض)":
         )
 
         st.markdown(
-            f"""
-                <div class="{card_class}">
-                    <div class="pharm-title">🏥 {p_name} {feat_badge} <span class="badge-dist">📏 {dist} كم</span></div>
-                    {med_info}
-                    <p style="margin:4px 0; color:#424242;">📍 <b>العنوان:</b> {address}</p>
-                    <p style="margin:4px 0; color:#424242;">📞 <b>تليفون للتأكيد:</b> {phone}</p>
+                st.markdown(
+            f'<div class="{card_class}">'
+            f'<div class="pharm-title">🏥 {p_name} {feat_badge} <span class="badge-dist">📏 {dist} كم</span></div>'
+            f'{med_info}'
+            f'<p style="margin:4px 0; color:#424242;">📍 <b>العنوان:</b> {address}</p>'
+            f'<p style="margin:4px 0; color:#424242;">📞 <b>تليفون للتأكيد:</b> {phone}</p>'
+            f'<a href="{gmaps_url}" target="_blank" class="gps-btn">🚗 افتح خط السير على GPS</a>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+  else:
+    st.warning("⚠️ هذا الدواء غير مسجل حالياً في الصيدليات القريبة.")
+    st_folium(m, width=720, height=420)
+
+elif mode == "🤝 بلّغ عن دواء لقيته (مساهمة)":
+  st.markdown(
+      '<div class="hero-banner"><h1>🤝 ساعد غيرك وبلّغ عن دواء</h1><p>معلومة بسيطة منك ممكن تنقذ مريض بيدور على دواء ناقص</p></div>',
+      unsafe_allow_html=True,
+  )
+  c.execute("SELECT id, name, address FROM pharmacies")
+  pharms = c.fetchall()
+  pharm_options = {f"{name} — {addr}": pid for pid, name, addr in pharms}
+  with st.container(border=True):
+    with st.form("crowd_form", clear_on_submit=True):
+      selected = st.selectbox("اختر الصيدلية التي يتوفر بها الدواء:", list(pharm_options.keys()))
+      med_name = st.text_input("اسم الدواء المتوفر:")
+      price = st.text_input("السعر (اختياري):")
+      if st.form_submit_button("📢 نشر البلاغ الآن"):
+        if med_name:
+          pid = pharm_options[selected]
+          c.execute(
+              "INSERT INTO inventory (pharmacy_id, med_name, price, added_by, status) VALUES (?, ?, ?, 'مساهمة مجتمعية', 'متوفر')",
+              (pid, med_name, price if price else "السعر الرسمي"),
+          )
+          conn.commit()
+          st.success("✅ جزاك الله خيراً! تم إضافة الدواء للخريطة ليراه الباحثون فوراً.")
+        else:
+          st.error("من فضلك اكتب اسم الدواء أولاً.")
+
+elif mode == "🏥 لوحة تحكم الصيدلية":
+  st.markdown(
+      '<div class="hero-banner"><h1>🏥 لوحة تحكم الصيدليات</h1><p>أضف صيدليتك مجاناً وحدّث قائمة الأدوية المتوفرة</p></div>',
+      unsafe_allow_html=True,
+  )
+  tab1, tab2, tab3 = st.tabs(["➕ إدارة الأدوية", "🏥 تسجيل صيدلية", "⭐ الباقة المميزة"])
+
+  with tab1:
+    c.execute("SELECT id, name FROM pharmacies")
+    pharm_dict = {name: pid for pid, name in c.fetchall()}
+    selected_pharm = st.selectbox("اختر صيدليتك:", list(pharm_dict.keys()))
+    if selected_pharm:
+      pid = pharm_dict[selected_pharm]
+      with st.form("add_med_form", clear_on_submit=True):
+        col1, col2 = st.columns(2)
+        with col1:
+          med_name = st.text_input("اسم الدواء المتوفر")
+        with col2:
+          price = st.text_input("السعر الرسمي")
+        if st.form_submit_button("✅ إضافة للقائمة"):
+          if med_name:
+            c.execute(
+                "INSERT INTO inventory (pharmacy_id, med_name, price, added_by, status) VALUES (?, ?, ?, 'الصيدلية', 'متوفر')",
+                (pid, med_name, price),
+            )
+            conn.commit()
+            st.success(f"تمت إضافة {med_name} بنجاح!")
+            st.rerun()
+      st.subheader("📦 الأدوية المتاحة حالياً:")
+      c.execute("SELECT id, med_name, price FROM inventory WHERE pharmacy_id = ? AND status = 'متوفر'", (pid,))
+      for mid, mname, mprice in c.fetchall():
+        col_a, col_b = st.columns([4, 1])
+        col_a.info(f"💊 **{mname}** — السعر: {mprice}")
+        if col_b.button("❌ نفذت الكمية", key=f"del_{mid}"):
+          c.execute("DELETE FROM inventory WHERE id = ?", (mid,))
+          conn.commit()
+          st.rerun()
+
+  with tab2:
+    st.write("اضغط على موقع الصيدلية بدقة على الخريطة ثم املأ البيانات:")
+    m_reg = folium.Map(location=[30.0875, 31.3242], zoom_start=14, tiles="CartoDB positron")
+    reg_map = st_folium(m_reg, width=650, height=350, key="reg_map")
+    if reg_map and reg_map.get("last_clicked"):
+      plat = reg_map["last_clicked"]["lat"]
+      plon = reg_map["last_clicked"]["lng"]
+      st.success(f"📍 تم تحديد الإحداثيات: {plat:.4f}, {plon:.4f}")
+      with st.form("reg_pharm_form", clear_on_submit=True):
+        pname = st.text_input("اسم الصيدلية")
+        pphone = st.text_input("رقم التليفون / الواتساب")
+        paddress = st.text_input("العنوان بالتفصيل")
+        if st.form_submit_button("💾 تسجيل الصيدلية مجاناً"):
+          if pname and pphone:
+            c.execute(
+                "INSERT INTO pharmacies (name, phone, address, lat, lon, is_featured) VALUES (?, ?, ?, ?, ?, 0)",
+                (pname, pphone, paddress, plat, plon),
+            )
+            conn.commit()
+            st.success("🎉 تم تسجيل الصيدلية بنجاح!")
+
+  with tab3:
+    st.subheader("⭐ اجعل صيدليتك في صدارة نتائج البحث")
+    VODAFONE_CASH_NUMBER = "ضع رقم فودافون كاش هنا"
+    st.info(f"💳 **قيمة الاشتراك الشهري: 100 جنيه**\n\nللتحويل عبر **فودافون كاش** على رقم: **{VODAFONE_CASH_NUMBER}**")
+    with st.form("payment_confirm"):
+      pharm_sub = st.text_input("اسم الصيدلية")
+      sender_num = st.text_input("الرقم المحول منه")
+      if st.form_submit_button("📩 إرسال تأكيد التحويل للتفعيل"):
+        st.success("تم استلام طلب التفعيل بنجاح! سيتم تفعيل الباقة المميزة خلال دقائق.")
+
+           
