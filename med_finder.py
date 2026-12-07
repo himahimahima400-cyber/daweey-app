@@ -67,3 +67,107 @@ if c.execute("SELECT COUNT(*) FROM pharmacies").fetchone()[0] == 0:
         (3, "إنسولين لانتوس", "520 جنيه", "الصيدلية"),
     ])
     conn.commit()
+st.markdown('<div class="header-box"><h1>💊 دوائي القريب</h1><p>منصة هادئة وسريعة للوصول لأقرب صيدلية يتوفر بها دوائك الناقص</p></div>', unsafe_allow_html=True)
+
+tab_search, tab_crowd, tab_pharm = st.tabs(["🔍 ابحث عن دواء", "🤝 بلّغ عن دواء لقيته", "🏥 بوابة الصيدليات"])
+
+if "route_target" not in st.session_state:
+    st.session_state.route_target = None
+
+with tab_search:
+    col1, col2, col3 = st.columns([2.5, 1.5, 1])
+    q = col1.text_input("اسم الدواء:", placeholder="اكتب اسم الدواء هنا...")
+    area = col2.selectbox("منطقتك:", list(AREAS.keys()))
+    ulat, ulon = AREAS[area]
+    col3.write(""); col3.write("")
+    if col3.checkbox("🛰️ GPS تلقائي", value=True):
+        loc = get_geolocation()
+        if loc and "coords" in loc:
+            ulat, ulon = loc["coords"]["latitude"], loc["coords"]["longitude"]
+
+    m = folium.Map(location=[ulat, ulon], zoom_start=15, tiles="CartoDB positron")
+    folium.Marker([ulat, ulon], tooltip="موقعك الحالي", icon=folium.Icon(color="blue", icon="user")).add_to(m)
+
+    if st.session_state.route_target:
+        tname, tlat, tlon, taddr = st.session_state.route_target
+        pts, km, mins = get_route(ulat, ulon, tlat, tlon)
+        folium.PolyLine(pts, color="#2b6cb0", weight=6, opacity=0.85).add_to(m)
+        st.markdown(f'<div class="route-info">🧭 المسار إلى {tname} ({taddr}) — المسافة: {km} كم | الوقت: {mins} دقائق</div>', unsafe_allow_html=True)
+        if st.button("إغلاق المسار"):
+            st.session_state.route_target = None
+            st.rerun()
+
+    if q.strip():
+        rows = c.execute("SELECT p.id, p.name, p.phone, p.address, p.lat, p.lon, p.feat, i.med, i.price, i.src FROM inventory i JOIN pharmacies p ON i.pid=p.id WHERE i.med LIKE ?", (f"%{q.strip()}%",)).fetchall()
+    else:
+        rows = [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], "", "", "") for r in c.execute("SELECT id, name, phone, address, lat, lon, feat FROM pharmacies").fetchall()]
+
+    if rows:
+        ranked = sorted([(r[6], calc_dist(ulat, ulon, r[4], r[5]), r) for r in rows], key=lambda x: (-x[0], x[1]))
+        for feat, dist, (pid, pname, phone, addr, lat, lon, _, med, price, src) in ranked:
+            folium.Marker([lat, lon], tooltip=f"{pname} ({dist} كم)", icon=folium.Icon(color="orange" if feat else "green", icon="plus-sign")).add_to(m)
+
+        st_folium(m, use_container_width=True, height=380)
+
+        for idx, (feat, dist, (pid, pname, phone, addr, lat, lon, _, med, price, src)) in enumerate(ranked):
+            cls = "card card-gold" if feat else "card"
+            badge = '<span class="tag-gold">⭐ مميزة</span>' if feat else ""
+            med_html = f"<p style='margin:6px 0;'>💊 <b>الدواء:</b> {med} &nbsp;|&nbsp; 💰 <b>السعر:</b> {price} &nbsp;|&nbsp; 📝 <b>المصدر:</b> {src}</p>" if q.strip() else ""
+            st.markdown(f'<div class="{cls}"><h4 style="margin:0 0 8px 0; color:#1a365d;">🏥 {pname} {badge} <span class="tag-dist">📏 {dist} كم</span></h4>{med_html}<p style="margin:0; color:#4a5568;">📍 {addr} &nbsp;|&nbsp; 📞 {phone}</p></div>', unsafe_allow_html=True)
+            b1, b2 = st.columns(2)
+            if b1.button(f"🧭 ارسم الطريق إلى {pname}", key=f"r_{pid}_{idx}"):
+                st.session_state.route_target = (pname, lat, lon, addr)
+                st.rerun()
+            b2.link_button("🗺️ فتح في خرائط جوجل", f"https://google.com{lat},{lon}", use_container_width=True)
+    else:
+        st.info("هذا الدواء غير مسجل حالياً. يمكنك إضافته من تبويب (بلّغ عن دواء لقيته).")
+        st_folium(m, use_container_width=True, height=350)
+
+with tab_crowd:
+    st.subheader("🤝 ساهم بمعلومة وساعد مريض")
+    pharms = {f"{n} — {a}": i for i, n, a in c.execute("SELECT id, name, address FROM pharmacies").fetchall()}
+    with st.form("crowd_f", clear_on_submit=True):
+        sel = st.selectbox("اختر الصيدلية:", list(pharms.keys()))
+        med = st.text_input("اسم الدواء المتوفر:")
+        price = st.text_input("السعر (اختياري):")
+        if st.form_submit_button("📢 نشر البلاغ") and med:
+            c.execute("INSERT INTO inventory (pid, med, price, src) VALUES (?,?,?,'مساهمة مجتمعية')", (pharms[sel], med, price or "السعر الرسمي"))
+            conn.commit()
+            st.success("✅ شكراً لمساهمتك! تم نشر الدواء على الخريطة.")
+
+with tab_pharm:
+    sub1, sub2, sub3 = st.tabs(["➕ تحديث الأدوية", "🏥 تسجيل صيدلية", "⭐ الاشتراك المميز"])
+    with sub1:
+        pdict = {n: i for i, n in c.execute("SELECT id, name FROM pharmacies").fetchall()}
+        sp = st.selectbox("اختر صيدليتك:", list(pdict.keys()))
+        if sp:
+            pid = pdict[sp]
+            with st.form("add_f", clear_on_submit=True):
+                mn, mp = st.text_input("اسم الدواء"), st.text_input("السعر")
+                if st.form_submit_button("✅ إضافة للقائمة") and mn:
+                    c.execute("INSERT INTO inventory (pid, med, price, src) VALUES (?,?,?,'الصيدلية')", (pid, mn, mp))
+                    conn.commit(); st.rerun()
+            for mid, mname, mprice in c.execute("SELECT id, med, price FROM inventory WHERE pid=?", (pid,)).fetchall():
+                ca, cb = st.columns([4, 1])
+                ca.write(f"💊 **{mname}** ({mprice})")
+                if cb.button("حذف", key=f"del_{mid}"):
+                    c.execute("DELETE FROM inventory WHERE id=?", (mid,))
+                    conn.commit(); st.rerun()
+    with sub2:
+        st.write("اضغط على موقع الصيدلية على الخريطة:")
+        rmap = st_folium(folium.Map(location=[30.0875, 31.3242], zoom_start=15, tiles="CartoDB positron"), use_container_width=True, height=320, key="rmap")
+        if rmap and rmap.get("last_clicked"):
+            plat, plon = rmap["last_clicked"]["lat"], rmap["last_clicked"]["lng"]
+            st.success("✅ تم تحديد الموقع بنجاح!")
+            with st.form("reg_f", clear_on_submit=True):
+                pn, pp, pa = st.text_input("اسم الصيدلية"), st.text_input("التليفون"), st.text_input("العنوان")
+                if st.form_submit_button("💾 حفظ الصيدلية") and pn and pp:
+                    c.execute("INSERT INTO pharmacies (name, phone, address, lat, lon, feat) VALUES (?,?,?,?,?,0)", (pn, pp, pa, plat, plon))
+                    conn.commit(); st.success("🎉 تم تسجيل الصيدلية!")
+    with sub3:
+        st.info(f"💳 **الاشتراك الشهري: 100 جنيه**\n\nللتحويل عبر **فودافون كاش** على رقم: **{VODAFONE_CASH_NUMBER}**")
+        with st.form("pay_f"):
+            st.text_input("اسم الصيدلية")
+            st.text_input("الرقم المحول منه")
+            if st.form_submit_button("📩 إرسال تأكيد التحويل"):
+                st.success("تم استلام طلبك بنجاح!")
