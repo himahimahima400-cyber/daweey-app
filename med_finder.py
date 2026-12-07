@@ -3,6 +3,7 @@ import sqlite3
 import folium
 import streamlit as st
 from streamlit_folium import st_folium
+from streamlit_js_eval import get_geolocation
 
 # ==========================================
 # إعدادات الصفحة ورقم فودافون كاش
@@ -11,14 +12,24 @@ st.set_page_config(
     page_title="دوائي القريب | منصة البحث عن الأدوية الناقصة",
     page_icon="💊",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
-# ضع رقم فودافون كاش الخاص بك بين علامتي التنصيص في السطر التالي:
+# ضع رقم فودافون كاش الخاص بك هنا:
 VODAFONE_CASH_NUMBER = "010XXXXXXXX"
 
+# قائمة المناطق الجاهزة (بديل سريع في حالة عدم تفعيل الـ GPS)
+AREAS = {
+    "مصر الجديدة (روكسي / الكوربة)": (30.0910, 31.3200),
+    "منشية البكري / الخليفة المأمون": (30.0860, 31.3120),
+    "مدينة نصر (عباس العقاد)": (30.0561, 31.3301),
+    "المعادي": (29.9602, 31.2569),
+    "الدقي / المهندسين": (30.0385, 31.2118),
+    "وسط البلد": (30.0444, 31.2357),
+}
+
 # ==========================================
-# التنسيق الجمالي وتحسين الرسومات والمسافات
+# التنسيق الجمالي (تطبيق موبايل/ويب عصري)
 # ==========================================
 st.markdown(
     """
@@ -44,49 +55,29 @@ html, body, [class*="css"] {
 
 .hero-box {
     background: linear-gradient(120deg, #0a3d62 0%, #00897b 100%);
-    padding: 32px 35px;
+    padding: 26px 30px;
     border-radius: 20px;
     color: white;
-    box-shadow: 0 10px 25px rgba(10, 61, 98, 0.18);
-    margin-bottom: 28px;
+    box-shadow: 0 10px 25px rgba(10, 61, 98, 0.16);
+    margin-bottom: 22px;
 }
 .hero-box h1 {
     color: #ffffff !important;
-    font-size: 2.3rem;
+    font-size: 2rem;
     font-weight: 800;
-    margin: 0 0 10px 0;
+    margin: 0 0 6px 0;
 }
 .hero-box p {
     color: #e0f2f1 !important;
-    font-size: 1.15rem;
+    font-size: 1.05rem;
     margin: 0;
-}
-
-.stat-card {
-    background: #ffffff;
-    padding: 18px;
-    border-radius: 15px;
-    text-align: center;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-    border-bottom: 4px solid #00897b;
-    margin-bottom: 20px;
-}
-.stat-num {
-    font-size: 1.8rem;
-    font-weight: 800;
-    color: #0a3d62;
-}
-.stat-label {
-    font-size: 0.95rem;
-    color: #555555;
-    font-weight: 600;
 }
 
 .pharm-card {
     background-color: #ffffff;
     border-radius: 16px;
-    padding: 20px 24px;
-    margin-bottom: 18px;
+    padding: 18px 22px;
+    margin-bottom: 16px;
     border-right: 6px solid #00897b;
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.06);
 }
@@ -95,57 +86,56 @@ html, body, [class*="css"] {
     border-right: 6px solid #f39c12;
 }
 .pharm-header {
-    font-size: 1.3rem;
+    font-size: 1.25rem;
     font-weight: 800;
     color: #0a3d62;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 .badge-gold {
     background-color: #f39c12;
     color: #ffffff;
-    padding: 4px 12px;
+    padding: 3px 10px;
     border-radius: 20px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    margin-right: 8px;
+    margin-right: 6px;
 }
 .badge-km {
     background-color: #e1f5fe;
     color: #0277bd;
-    padding: 4px 12px;
+    padding: 3px 10px;
     border-radius: 20px;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     font-weight: 700;
 }
 .info-line {
-    margin: 6px 0;
-    font-size: 1rem;
+    margin: 5px 0;
+    font-size: 0.98rem;
     color: #333333;
 }
 .gps-link {
     display: inline-block;
     background: linear-gradient(90deg, #00897b 0%, #00695c 100%);
     color: #ffffff !important;
-    padding: 10px 22px;
+    padding: 9px 20px;
     border-radius: 10px;
     text-decoration: none;
     font-weight: 700;
-    margin-top: 12px;
+    margin-top: 10px;
     box-shadow: 0 4px 10px rgba(0, 137, 123, 0.25);
 }
 
-.stTextInput input, .stNumberInput input, .stSelectbox div[data-baseweb="select"] {
+.stTextInput input, .stSelectbox div[data-baseweb="select"] {
     border-radius: 12px !important;
     border: 1.5px solid #b3e5fc !important;
     background-color: #ffffff !important;
-    padding: 10px !important;
 }
 .stButton > button {
     border-radius: 12px !important;
     background: linear-gradient(90deg, #0a3d62 0%, #1e3799 100%) !important;
     color: #ffffff !important;
     font-weight: 700 !important;
-    padding: 10px 24px !important;
+    padding: 10px 20px !important;
     border: none !important;
     width: 100%;
 }
@@ -155,9 +145,6 @@ html, body, [class*="css"] {
 )
 
 
-# ==========================================
-# دالة حساب المسافة بالكيلومتر
-# ==========================================
 def calculate_distance(lat1, lon1, lat2, lon2):
   R = 6371.0
   dlat = math.radians(lat2 - lat1)
@@ -173,7 +160,7 @@ def calculate_distance(lat1, lon1, lat2, lon2):
 
 
 # ==========================================
-# قاعدة البيانات والبيانات الأولية
+# قاعدة البيانات
 # ==========================================
 conn = sqlite3.connect("pharmacy_finder_final.db", check_same_thread=False)
 c = conn.cursor()
@@ -252,72 +239,63 @@ if c.fetchone()[0] == 0:
   conn.commit()
 
 # ==========================================
-# القائمة الجانبية
+# القائمة العلوية للتنقل السريع (أسهل للموبايل)
 # ==========================================
-st.sidebar.markdown("## 💊 دوائي القريب")
-st.sidebar.markdown("دليلك السريع للوصول للأدوية الناقصة في أقرب صيدلية حولك.")
-st.sidebar.divider()
-mode = st.sidebar.radio(
-    "اختر الخدمة المطلوبة:",
-    [
-        "🔍 البحث عن دواء (للمريض)",
-        "🤝 بلّغ عن دواء لقيته (مساهمة)",
-        "🏥 لوحة تحكم الصيدلية",
-    ],
+st.markdown(
+    '<div class="hero-box">'
+    "<h1>💊 دوائي القريب</h1>"
+    "<p>ابحث عن دوائك الناقص واعرف أقرب صيدلية متوفر فيها حالاً مع أسرع مسار"
+    " GPS للوصول</p>"
+    "</div>",
+    unsafe_allow_html=True,
 )
 
+nav1, nav2, nav3 = st.columns(3)
+if "page" not in st.session_state:
+  st.session_state.page = "search"
+
+with nav1:
+  if st.button("🔍 ابحث عن دواء"):
+    st.session_state.page = "search"
+with nav2:
+  if st.button("🤝 بلّغ عن دواء لقيته"):
+    st.session_state.page = "crowd"
+with nav3:
+  if st.button("🏥 إدارة الصيدليات"):
+    st.session_state.page = "pharmacy"
+
+st.divider()
+
 # ==========================================
-# 1. شاشة المريض (البحث والخريطة)
+# 1. شاشة البحث والخريطة (للمريض)
 # ==========================================
-if mode == "🔍 البحث عن دواء (للمريض)":
-  st.markdown(
-      '<div class="hero-box">'
-      "<h1>💊 دوائي القريب</h1>"
-      "<p>ابحث عن دوائك الناقص واعرف أقرب صيدلية متوفر فيها حالاً مع أسرع مسار"
-      " للوصول</p>"
-      "</div>",
-      unsafe_allow_html=True,
-  )
+if st.session_state.page == "search":
+  col_s1, col_s2, col_s3 = st.columns([2.5, 1.5, 1])
 
-  # شريط إحصائيات سريع
-  c.execute("SELECT COUNT(*) FROM pharmacies")
-  total_pharms = c.fetchone()[0]
-  c.execute("SELECT COUNT(*) FROM inventory WHERE status = 'متوفر'")
-  total_meds = c.fetchone()[0]
-
-  s1, s2, s3 = st.columns(3)
-  with s1:
-    st.markdown(
-        f'<div class="stat-card"><div class="stat-num">{total_pharms}</div><div'
-        ' class="stat-label">🏥 صيدلية مسجلة</div></div>',
-        unsafe_allow_html=True,
-    )
-  with s2:
-    st.markdown(
-        f'<div class="stat-card"><div class="stat-num">{total_meds}</div><div'
-        ' class="stat-label">💊 دواء متوفر حالياً</div></div>',
-        unsafe_allow_html=True,
-    )
-  with s3:
-    st.markdown(
-        '<div class="stat-card"><div class="stat-num">24/7</div><div'
-        ' class="stat-label">⚡ تحديث لحظي ومباشر</div></div>',
-        unsafe_allow_html=True,
-    )
-
-  # شريط البحث والموقع
-  col_search, col_lat, col_lon = st.columns([3, 1, 1])
-  with col_search:
+  with col_s1:
     search_query = st.text_input(
-        "🔍 اكتب اسم الدواء الذي تبحث عنه:",
+        "🔍 اكتب اسم الدواء:",
         placeholder="مثال: أوجمنتين، كونكور، إنسولين...",
     )
-  with col_lat:
-    user_lat = st.number_input("خط العرض (موقعك)", value=30.0860, format="%.4f")
-  with col_lon:
-    user_lon = st.number_input("خط الطول (موقعك)", value=31.3120, format="%.4f")
 
-  st.write("")
+  with col_s2:
+    selected_area = st.selectbox("📍 أو اختر منطقتك:", list(AREAS.keys()))
+    user_lat, user_lon = AREAS[selected_area]
+
+  with col_s3:
+    st.write("")
+    st.write("")
+    use_gps = st.checkbox("🛰️ تفعيل GPS تلقائي", value=True)
+
+  # محاولة جلب موقع الـ GPS الحقيقي من المتصفح/الموبايل
+  if use_gps:
+    loc = get_geolocation()
+    if loc and "coords" in loc:
+      user_lat = loc["coords"]["latitude"]
+      user_lon = loc["coords"]["longitude"]
+      st.caption("✅ تم تحديد موقعك الحالي بدقة عبر الـ GPS")
+
+  # تجهيز الخريطة
   m = folium.Map(
       location=[user_lat, user_lon], zoom_start=14, tiles="CartoDB positron"
   )
@@ -354,24 +332,38 @@ if mode == "🔍 البحث عن دواء (للمريض)":
       results_with_dist.append((r[5], dist, r))
     results_with_dist.sort(key=lambda x: (-x[0], x[1]))
 
-    col_map, col_list = st.columns([1.2, 1], gap="large")
+    # إضافة دبابيس الصيدليات على الخريطة
+    for is_feat, dist, (
+        p_name,
+        phone,
+        address,
+        lat,
+        lon,
+        _,
+        med_name,
+        price,
+        added_by,
+    ) in results_with_dist:
+      gmaps_url = (
+          f"https://google.com{lat},{lon}"
+      )
+      star = "⭐ " if is_feat else ""
+      pin_color = "orange" if is_feat else "green"
 
-    with col_map:
-      st.subheader("🗺️ خريطة الصيدليات المتاحة")
-      for is_feat, dist, (
-          p_name,
-          phone,
-          address,
-          lat,
-          lon,
-          _,
-          med_name,
-          price,
-          added_by,
-      ) in results_with_dist:
-        gmaps_url = (
-            f"https://google.com{lat},{lon}"
-        )
-        star = "⭐ " if is_feat else ""
-        pin_color = "orange" if is_feat else "green"
-
+      popup_html = (
+          '<div style="direction: rtl; text-align: right; width: 210px;'
+          ' font-family: sans-serif;">'
+          f'<h4 style="margin:0 0 5px 0; color:#0a3d62;">{star}{p_name}</h4>'
+          f'<p style="margin:2px 0;"><b>الدواء:</b> {med_name}</p>'
+          f'<p style="margin:2px 0;"><b>السعر:</b> {price}</p>'
+          f'<p style="margin:2px 0;"><b>المسافة:</b> {dist} كم</p>'
+          f'<p style="margin:2px 0;"><b>تليفون:</b> {phone}</p>'
+          f'<a href="{gmaps_url}" target="_blank" style="background-color:'
+          " #00897b; color: white; padding: 6px 12px; text-decoration: none;"
+          ' border-radius: 6px; display: inline-block; margin-top: 6px;">🚗'
+          " اذهب للصيدلية</a>"
+          "</div>"
+      )
+      folium.Marker(
+          [lat, lon],
+          popup=folium.Popup(popup_html, max_width=250),
