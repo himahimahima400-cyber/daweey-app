@@ -2,7 +2,7 @@ import math, sqlite3, requests, folium, streamlit as st
 from streamlit_folium import st_folium
 from streamlit_js_eval import get_geolocation
 
-st.set_page_config(page_title="دوائي القريب | ملاحة حية للأدوية", page_icon="💊", layout="wide")
+st.set_page_config(page_title="دوائي القريب | ملاحة حية", page_icon="💊", layout="wide")
 
 # ضع رقم فودافون كاش الخاص بك هنا:
 VODAFONE_CASH_NUMBER = "010XXXXXXXX"
@@ -36,17 +36,13 @@ def calc_dist(lat1, lon1, lat2, lon2):
     a = math.sin(dlat/2)**2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon/2)**2
     return round(R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 2)
 
-# دالة جلب مسار الشوارع الحقيقي (Live Routing)
 def get_live_route(lat1, lon1, lat2, lon2):
     try:
         url = f"http://project-osrm.org{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=geojson"
         res = requests.get(url, timeout=5).json()
         if res.get("routes"):
             coords = res["routes"][0]["geometry"]["coordinates"]
-            route_points = [[lat, lon] for lon, lat in coords]
-            dist_km = round(res["routes"][0]["distance"] / 1000, 2)
-            dur_min = max(1, round(res["routes"][0]["duration"] / 60))
-            return route_points, dist_km, dur_min
+            return [[lat, lon] for lon, lat in coords], round(res["routes"][0]["distance"]/1000, 2), max(1, round(res["routes"][0]["duration"]/60))
     except Exception:
         pass
     return [[lat1, lon1], [lat2, lon2]], calc_dist(lat1, lon1, lat2, lon2), 5
@@ -94,11 +90,9 @@ if st.session_state.page == "search":
         if loc and "coords" in loc:
             ulat, ulon = loc["coords"]["latitude"], loc["coords"]["longitude"]
 
-    # خريطة شوارع حية وتفصيلية
     m = folium.Map(location=[ulat, ulon], zoom_start=15, tiles="OpenStreetMap")
     folium.Marker([ulat, ulon], tooltip="📍 موقعك الحالي", icon=folium.Icon(color="blue", icon="user")).add_to(m)
 
-    # رسم المسار الحي لو المستخدم اختار صيدلية يتحرك ليها
     if st.session_state.target_pharm:
         t_name, t_lat, t_lon, t_addr = st.session_state.target_pharm
         pts, r_km, r_min = get_live_route(ulat, ulon, t_lat, t_lon)
@@ -125,15 +119,12 @@ if st.session_state.page == "search":
             cls = "pharm-card pharm-card-feat" if feat else "pharm-card"
             badge = '<span class="badge-gold">⭐ مميزة</span>' if feat else ""
             med_txt = f"<div>💊 <b>الدواء:</b> {med} | 💰 <b>السعر:</b> {price} | 📝 <b>المصدر:</b> {by}</div>" if q.strip() else ""
-            
             st.markdown(f'<div class="{cls}"><h4>🏥 {pname} {badge} <span class="badge-km">📏 {dist} كم</span></h4>{med_txt}<div>📍 <b>العنوان:</b> {addr} | 📞 <b>تليفون:</b> {phone}</div></div>', unsafe_allow_html=True)
-            
             b1, b2 = st.columns(2)
             if b1.button(f"🧭 ارسم الطريق الحي إلى {pname}", key=f"go_{pid}_{idx}"):
                 st.session_state.target_pharm = (pname, lat, lon, addr)
                 st.rerun()
-            gmaps_link = f"https://google.com{lat},{lon}"
-            b2.link_button("🗺️ فتح في تطبيق الخرائط الخارجي", gmaps_link, use_container_width=True)
+            b2.link_button("🗺️ فتح في تطبيق الخرائط الخارجي", f"https://google.com{lat},{lon}", use_container_width=True)
     else:
         st.warning("⚠️ هذا الدواء غير مسجل حالياً في الصيدليات القريبة.")
         st_folium(m, use_container_width=True, height=350)
@@ -162,4 +153,11 @@ elif st.session_state.page == "pharm":
                 if st.form_submit_button("✅ إضافة") and mname:
                     c.execute("INSERT INTO inventory (pharm_id, med, price, by, status) VALUES (?,?,?,'الصيدلية','متوفر')", (pid, mname, mprice))
                     conn.commit(); st.rerun()
-            for mid, mn, mp in c.execute("SELECT id, med, price FROM inventory WHERE pharm_id=? AND status='متوفر'", (pid,)).fetchall():
+            items = c.execute("SELECT id, med, price FROM inventory WHERE pharm_id=? AND status='متوفر'", (pid,)).fetchall()
+            for mid, mn, mp in items:
+                ca, cb = st.columns([4, 1])
+                ca.info(f"💊 **{mn}** ({mp})")
+                if cb.button("❌ خلص", key=f"d_{mid}"):
+                    c.execute("DELETE FROM inventory WHERE id=?", (mid,))
+                    conn.commit(); st.rerun()
+    with t2:
